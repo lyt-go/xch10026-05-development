@@ -38,11 +38,32 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  params?: Record<string, string>,
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify(params ? { action, params } : { action }),
   })
+  return await response.json()
+}
+
+// ---- 标定凭据核查 API ----
+
+export async function supplementInSituTest(
+  values: Record<string, string>,
+): Promise<ActionResult> {
+  const response = await request('/api/in_situ_test/supplement', {
+    method: 'POST',
+    body: JSON.stringify({ values }),
+  })
+  return await response.json()
+}
+
+export async function fetchCredentialReview(testNo: string): Promise<any> {
+  const response = await request(
+    `/api/in_situ_test/credential-review/${encodeURIComponent(testNo)}`,
+  )
+  if (!response.ok) throw new Error('复核进度查询失败')
   return await response.json()
 }
 

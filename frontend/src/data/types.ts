@@ -19,6 +19,8 @@ export type ModuleMeta = {
   actionTargets: Record<string, string>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
   metrics: string[]
+  /** 只读模块（如凭据签发簿）不开放登记入口 */
+  readonly?: boolean
 }
 
 export type PageResult = {

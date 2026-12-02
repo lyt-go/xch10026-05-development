@@ -8,8 +8,21 @@ import {
   runAction as applyAction,
   fetchCrossSummary,
   fetchCrossChain,
+  supplementInSituTest,
+  fetchCredentialReview,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+
+// 原位测试补登表单字段（按实测日期核定探头标定凭据）
+const SUPPLEMENT_FIELDS = [
+  '测试编号', '测试钻孔', '测试类型', '测试深度', '测试结果',
+  '操作人', '测试日期', '补登日期', '探头编号',
+]
+
+// 承载力提交结果时随请求写入的计算结果字段
+const RESULT_PARAM_FIELDS = [
+  '持力层深度', '承载力特征值', '变形模量', '分析依据', '分析人', '分析日期',
+]
 
 export function useWorkbench(moduleKey: Ref<string>) {
   const meta = moduleMeta(moduleKey.value)
@@ -21,6 +34,22 @@ export function useWorkbench(moduleKey: Ref<string>) {
   const showCreate = ref(false)
   const creating = ref(false)
   const createValues = ref<Record<string, string>>({})
+
+  // 补登（原位测试专属）
+  const supplementFields = SUPPLEMENT_FIELDS
+  const showSupplement = ref(false)
+  const supplementing = ref(false)
+  const supplementValues = ref<Record<string, string>>({})
+  const supplementMessage = ref('')
+
+  // 提交结果参数（承载力分析专属）
+  const resultParamFields = RESULT_PARAM_FIELDS
+  const showResultParams = ref(false)
+  const resultParams = ref<Record<string, string>>({})
+  const resultTarget = ref<EntryRow | null>(null)
+
+  // 原位测试详情里的证书复核进度
+  const credentialReview = ref<any>(null)
 
   const showCrossFeatures = computed(() =>
     ['borehole_record', 'stratum_layer', 'soil_sample', 'lab_test',
@@ -106,6 +135,10 @@ export function useWorkbench(moduleKey: Ref<string>) {
       '待开孔': 'badge-pending', '钻进中': 'badge-progress', '已终孔': 'badge-active', '已封孔': 'badge-done',
       '已报告': 'badge-done', '已通过': 'badge-done', '已发布': 'badge-done',
       '已归档': 'badge-done', '已备份': 'badge-done',
+      '待分析': 'badge-pending', '分析中': 'badge-progress', '已挂起': 'badge-pending',
+      '已提交': 'badge-active', '已复核': 'badge-done',
+      '有效': 'badge-progress', '复核中': 'badge-pending', '已失效': 'badge-done',
+      '已签发': 'badge-done',
     }
     return map[status] || ''
   }
@@ -147,12 +180,61 @@ export function useWorkbench(moduleKey: Ref<string>) {
 
   async function runAction(action: string, row: EntryRow) {
     errorMessage.value = ''
+    if (meta.key === 'bearing_capacity' && action === '提交结果') {
+      // 结果接口需要随请求提交计算结果
+      resultTarget.value = row
+      resultParams.value = Object.fromEntries(
+        RESULT_PARAM_FIELDS.map((field) => [field, String(row[field] ?? '')]),
+      )
+      showResultParams.value = true
+      return
+    }
     try {
       const result = await applyAction(meta.key, Number(row.id), action)
       if (!result.ok) throw new Error(result.message)
       await reload()
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    }
+  }
+
+  async function submitResultParams() {
+    const row = resultTarget.value
+    if (!row) return
+    errorMessage.value = ''
+    try {
+      const result = await applyAction(meta.key, Number(row.id), '提交结果', resultParams.value)
+      if (!result.ok) throw new Error(result.message)
+      showResultParams.value = false
+      resultTarget.value = null
+      await reload()
+    } catch (error) {
+      errorMessage.value = error instanceof Error ? error.message : '提交结果失败'
+      showResultParams.value = false
+      resultTarget.value = null
+    }
+  }
+
+  function openSupplement() {
+    supplementValues.value = Object.fromEntries(SUPPLEMENT_FIELDS.map((field) => [field, '']))
+    supplementMessage.value = ''
+    errorMessage.value = ''
+    showSupplement.value = true
+  }
+
+  async function submitSupplement() {
+    supplementing.value = true
+    supplementMessage.value = ''
+    errorMessage.value = ''
+    try {
+      const result = await supplementInSituTest(supplementValues.value)
+      if (!result.ok) throw new Error(result.message)
+      supplementMessage.value = result.message
+      await reload()
+    } catch (error) {
+      errorMessage.value = error instanceof Error ? error.message : '补登失败'
+    } finally {
+      supplementing.value = false
     }
   }
 
@@ -168,10 +250,19 @@ export function useWorkbench(moduleKey: Ref<string>) {
   async function rowClick(row: EntryRow) {
     selectedRow.value = row
     errorMessage.value = ''
+    credentialReview.value = null
     try {
       rowCrossChain.value = await fetchCrossChain(meta.key, Number(row.id))
     } catch {
       rowCrossChain.value = null
+    }
+    if (meta.key === 'in_situ_test' && row['测试编号']) {
+      // 原位测试详情：按原测试编号找回证书关联与复核进度
+      try {
+        credentialReview.value = await fetchCredentialReview(String(row['测试编号']))
+      } catch {
+        credentialReview.value = null
+      }
     }
   }
 
@@ -219,11 +310,23 @@ export function useWorkbench(moduleKey: Ref<string>) {
     stratumVisualData,
     testLinkageData,
     statusBadge,
+    supplementFields,
+    showSupplement,
+    supplementing,
+    supplementValues,
+    supplementMessage,
+    resultParamFields,
+    showResultParams,
+    resultParams,
+    credentialReview,
     resetFilters,
     exportRows,
     openCreate,
     submitCreate,
     runAction,
+    submitResultParams,
+    openSupplement,
+    submitSupplement,
     loadCrossSummary,
     rowClick,
     reload,

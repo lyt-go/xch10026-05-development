@@ -1,4 +1,8 @@
-"""Durable module records; a write transaction holds its snapshot through validation."""
+"""Durable module records; a write transaction holds its snapshot through validation.
+
+Nested edits of other modules join the outer transaction on the same
+connection, so cross-module propagation never hits a database lock.
+"""
 
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
@@ -32,15 +36,28 @@ class Store:
 
     @contextmanager
     def edit(self, module):
+        active = self.active.get()
+        if active is not None:
+            # 嵌套编辑：并入外层事务，共用同一连接，避免跨连接写锁冲突。
+            db, modules = active
+            if module not in modules:
+                modules[module] = self.read(db, module)
+            records = modules[module]
+            yield
+            db.execute(
+                "UPDATE modules SET records=? WHERE name=?",
+                (json.dumps(records, ensure_ascii=False), module),
+            )
+            return
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            modules = {module: self.read(db, module)}
+            token = self.active.set((db, modules))
             try:
                 yield
                 db.execute(
                     "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
+                    (json.dumps(modules[module], ensure_ascii=False), module),
                 )
             finally:
                 self.active.reset(token)
@@ -58,8 +75,10 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, modules = active
+            if module in modules:
+                return modules[module]
+            return self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 

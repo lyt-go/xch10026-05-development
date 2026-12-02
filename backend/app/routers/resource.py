@@ -34,6 +34,58 @@ def require_service(module: str):
     return service
 
 
+# ---- 跨模块增强端点 ----
+# 固定路径必须先于 /{module}/{entry_id} 等动态路径注册，
+# 否则 /api/equipment/readiness 这类地址会被动态段抢先匹配。
+
+@router.get("/cross/chain/{module}/{entry_id}")
+def cross_chain(module: str, entry_id: int) -> dict[str, Any]:
+    """全链路追溯：从指定记录追溯到顶级的完整体链路。"""
+    service = require_service(module)
+    entry = service.get_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在")
+    return service.validate_full_chain(entry)
+
+
+@router.get("/cross/summary/{module}")
+def cross_summary(
+    module: str,
+    entry_id: int | None = Query(default=None),
+) -> dict[str, Any]:
+    """模块跨模块数据汇总。"""
+    service = require_service(module)
+    return service.cross_chain_summary(entry_id)
+
+
+@router.get("/borehole/{borehole_id}/chain")
+def borehole_chain(borehole_id: str) -> dict[str, Any]:
+    """钻孔完整数据链路查询。"""
+    service = BoreholeRecordService()
+    return service.query_borehole_with_chain(borehole_id)
+
+
+@router.get("/report/{report_id}/completeness")
+def report_completeness(report_id: int) -> dict[str, Any]:
+    """报告完备度评估。"""
+    service = SurveyReportService()
+    return service.generate_report_summary(report_id)
+
+
+@router.get("/equipment/readiness")
+def equipment_readiness() -> dict[str, Any]:
+    """设备就绪状态。"""
+    service = EquipmentCalibService()
+    return service.check_equipment_readiness()
+
+
+@router.get("/quality/audit")
+def quality_audit() -> dict[str, Any]:
+    """全模块质量审计。"""
+    service = QualityCheckService()
+    return service.audit_all_modules()
+
+
 # ---- 基础CRUD ----
 
 @router.get("/{module}", response_model=PageResult[dict])
@@ -109,55 +161,5 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
+    entry, message = service.run_action(entry_id, payload.action.strip(), payload.params)
     return ActionResult(ok=entry is not None, message=message, entry=entry)
-
-
-# ---- 跨模块增强端点 ----
-
-@router.get("/cross/chain/{module}/{entry_id}")
-def cross_chain(module: str, entry_id: int) -> dict[str, Any]:
-    """全链路追溯：从指定记录追溯到顶级的完整体链路。"""
-    service = require_service(module)
-    entry = service.get_entry(entry_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在")
-    return service.validate_full_chain(entry)
-
-
-@router.get("/cross/summary/{module}")
-def cross_summary(
-    module: str,
-    entry_id: int | None = Query(default=None),
-) -> dict[str, Any]:
-    """模块跨模块数据汇总。"""
-    service = require_service(module)
-    return service.cross_chain_summary(entry_id)
-
-
-@router.get("/borehole/{borehole_id}/chain")
-def borehole_chain(borehole_id: str) -> dict[str, Any]:
-    """钻孔完整数据链路查询。"""
-    service = BoreholeRecordService()
-    return service.query_borehole_with_chain(borehole_id)
-
-
-@router.get("/report/{report_id}/completeness")
-def report_completeness(report_id: int) -> dict[str, Any]:
-    """报告完备度评估。"""
-    service = SurveyReportService()
-    return service.generate_report_summary(report_id)
-
-
-@router.get("/equipment/readiness")
-def equipment_readiness() -> dict[str, Any]:
-    """设备就绪状态。"""
-    service = EquipmentCalibService()
-    return service.check_equipment_readiness()
-
-
-@router.get("/quality/audit")
-def quality_audit() -> dict[str, Any]:
-    """全模块质量审计。"""
-    service = QualityCheckService()
-    return service.audit_all_modules()

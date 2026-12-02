@@ -6,8 +6,11 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
-        <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
+        <button v-if="!meta.readonly" class="btn primary" data-testid="open-create" type="button" @click="openCreate">
           登记{{ meta.entity }}
+        </button>
+        <button v-if="meta.key === 'in_situ_test'" class="btn accent" data-testid="open-supplement" type="button" @click="openSupplement">
+          补登测试
         </button>
         <button class="btn" data-testid="export" type="button" @click="exportRows">
           导出{{ meta.name }}清单
@@ -149,6 +152,23 @@
             <span>{{ selectedRow[field] || '—' }}</span>
           </div>
         </div>
+        <div v-if="credentialReview" class="detail-chain credential-panel" data-testid="credential-review">
+          <h4>证书关联与复核进度</h4>
+          <div class="credential-grid">
+            <span>探头编号：{{ credentialReview['探头编号'] || '—' }}</span>
+            <span>证书编号：{{ credentialReview['证书编号'] || '—' }}</span>
+            <span>凭据编号：{{ credentialReview['凭据编号'] || '—' }}</span>
+            <span>有效期：{{ credentialReview['有效期起'] || '—' }} 至 {{ credentialReview['有效期至'] || '—' }}</span>
+            <span>扫描件状态：{{ credentialReview['扫描件状态'] || '—' }}</span>
+            <span>复核状态：{{ credentialReview['复核状态'] || '—' }}</span>
+            <span>办理号：{{ credentialReview['办理号'] || '—' }}</span>
+            <span>核验编号：{{ credentialReview['核验编号'] || '—' }}</span>
+            <span>分析状态：{{ credentialReview['分析状态'] || '—' }}</span>
+          </div>
+          <p v-if="credentialReview['核验内容']" class="verify-content">
+            核发时核验内容：{{ credentialReview['核验内容'] }}
+          </p>
+        </div>
         <div v-if="rowCrossChain" class="detail-chain">
           <h4>数据链路追溯</h4>
           <div class="chain-path">
@@ -158,8 +178,45 @@
             </span>
           </div>
         </div>
-        <button class="btn" type="button" @click="selectedRow = null; rowCrossChain = null">关闭</button>
+        <button class="btn" type="button" @click="selectedRow = null; rowCrossChain = null; credentialReview = null">关闭</button>
       </div>
+    </div>
+
+    <!-- 原位测试补登弹窗 -->
+    <div v-if="showSupplement" class="modal-backdrop" data-testid="supplement-modal">
+      <form class="modal" @submit.prevent="submitSupplement">
+        <h3>补登原位测试</h3>
+        <p class="modal-hint">按实测日期核定探头标定凭据，补交日期不参与判定；重复提交同一测试编号不会重复登记。</p>
+        <label v-for="field in supplementFields" :key="field" class="create-field">
+          <span>{{ field }}</span>
+          <input v-model="supplementValues[field]" :data-testid="`supplement-${field}`"
+                 :required="['测试编号', '测试钻孔', '测试类型', '测试日期', '探头编号'].includes(field)" />
+        </label>
+        <p v-if="supplementMessage" class="success-text" data-testid="supplement-result">{{ supplementMessage }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="showSupplement = false">关闭</button>
+          <button class="btn primary" data-testid="submit-supplement" type="submit" :disabled="supplementing">
+            {{ supplementing ? '提交中…' : '确认补登' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 承载力提交结果参数弹窗 -->
+    <div v-if="showResultParams" class="modal-backdrop" data-testid="result-params-modal">
+      <form class="modal" @submit.prevent="submitResultParams">
+        <h3>提交计算结果</h3>
+        <p class="modal-hint">结果接口将保存测试编号、证书编号和核发时的核验内容。</p>
+        <label v-for="field in resultParamFields" :key="field" class="create-field">
+          <span>{{ field }}</span>
+          <input v-model="resultParams[field]" :data-testid="`result-${field}`"
+                 :required="field === '承载力特征值'" />
+        </label>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="showResultParams = false">取消</button>
+          <button class="btn primary" data-testid="submit-result-params" type="submit">确认提交</button>
+        </div>
+      </form>
     </div>
 
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
@@ -198,8 +255,11 @@ const {
   crossSummary, selectedRow, rowCrossChain,
   stats, statusSummary, boreholeProgress, stratumVisualData,
   testLinkageData, statusBadge,
+  supplementFields, showSupplement, supplementing, supplementValues, supplementMessage,
+  resultParamFields, showResultParams, resultParams, credentialReview,
   resetFilters, exportRows, openCreate, submitCreate,
-  runAction, loadCrossSummary, rowClick,
+  runAction, submitResultParams, openSupplement, submitSupplement,
+  loadCrossSummary, rowClick, reload,
 } = useWorkbench(moduleKeyRef)
 </script>
 
@@ -253,6 +313,12 @@ const {
 
 .clickable-row { cursor: pointer; }
 .clickable-row:hover { background: #f0fdf4; }
+
+.credential-panel { background: #eff6ff; }
+.credential-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 13px; color: #1f2937; }
+.verify-content { margin-top: 8px; font-size: 12px; color: #4b5563; }
+.modal-hint { font-size: 12px; color: #6b7280; margin: 4px 0 10px; }
+.success-text { font-size: 13px; color: #047857; margin: 8px 0; }
 
 .abnormal-dot { display: inline-block; width: 8px; height: 8px; background: #ef4444; border-radius: 50%; margin-left: 6px; vertical-align: middle; }
 
